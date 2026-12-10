@@ -315,7 +315,7 @@ struct Descriptor {
     /** Get the maximum key expression index. Used only for tests */
     virtual uint32_t GetMaxKeyExpr() const = 0;
 
-    /** Get the number of key expressions in this descriptor. Used only for tests */
+    /** Get the number of key expressions in this descriptor, including musig() participants. */
     virtual size_t GetKeyCount() const = 0;
 };
 

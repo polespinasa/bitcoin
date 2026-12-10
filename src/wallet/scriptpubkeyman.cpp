@@ -1599,6 +1599,13 @@ bool DescriptorScriptPubKeyMan::GetDescriptorString(std::string& out, const bool
     return m_wallet_descriptor.descriptor->ToNormalizedString(provider, out, &m_wallet_descriptor.cache);
 }
 
+bool DescriptorScriptPubKeyMan::LoadKeyExpressionLabel(uint32_t expr_index, std::string label)
+{
+    LOCK(cs_desc_man);
+    if (label.empty() || expr_index >= m_wallet_descriptor.descriptor->GetKeyCount()) return false;
+    return m_key_expression_labels.emplace(expr_index, std::move(label)).second;
+}
+
 void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()
 {
     LOCK(cs_desc_man);

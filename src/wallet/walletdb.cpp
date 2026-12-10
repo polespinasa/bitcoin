@@ -61,6 +61,7 @@ const std::string WALLETDESCRIPTORCACHE{"walletdescriptorcache"};
 const std::string WALLETDESCRIPTORLHCACHE{"walletdescriptorlhcache"};
 const std::string WALLETDESCRIPTORCKEY{"walletdescriptorckey"};
 const std::string WALLETDESCRIPTORKEY{"walletdescriptorkey"};
+const std::string WALLETDESCRIPTORKEYLABEL{"walletdescriptorkeylabel"};
 const std::string WATCHMETA{"watchmeta"};
 const std::string WATCHS{"watchs"};
 const std::unordered_set<std::string> LEGACY_TYPES{CRYPTED_KEY, CSCRIPT, DEFAULTKEY, HDCHAIN, KEYMETA, KEY, OLD_KEY, POOL, WATCHMETA, WATCHS};
@@ -253,6 +254,12 @@ bool WalletBatch::WriteCryptedDescriptorKey(const uint256& desc_id, const CPubKe
 bool WalletBatch::WriteDescriptor(const uint256& desc_id, const WalletDescriptor& descriptor)
 {
     return WriteIC(make_pair(DBKeys::WALLETDESCRIPTOR, desc_id), descriptor);
+}
+
+bool WalletBatch::WriteDescriptorKeyLabel(const uint256& desc_id, uint32_t expr_index, const std::string& label)
+{
+    const auto key = std::make_pair(std::make_pair(DBKeys::WALLETDESCRIPTORKEYLABEL, desc_id), expr_index);
+    return label.empty() ? EraseIC(key) : WriteIC(key, label);
 }
 
 bool WalletBatch::WriteDescriptorDerivedCache(const CExtPubKey& xpub, const uint256& desc_id, uint32_t key_exp_index, uint32_t der_index)
@@ -936,7 +943,26 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
                desc_res.m_records, num_keys, num_ckeys, num_keys + num_ckeys);
     }
 
-    return desc_res.m_result;
+    const LoadResult labels = LoadRecords(pwallet, batch, DBKeys::WALLETDESCRIPTORKEYLABEL,
+        [](CWallet* wallet, DataStream& key, DataStream& value, std::string& err) {
+            uint256 desc_id;
+            uint32_t expr_index;
+            std::string label;
+            try {
+                key >> desc_id >> expr_index;
+                value >> label;
+            } catch (const std::ios_base::failure& e) {
+                err = strprintf("Error reading wallet database: malformed descriptor key expression label (%s)", e.what());
+                return DBErrors::NONCRITICAL_ERROR;
+            }
+            auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(wallet->GetScriptPubKeyMan(desc_id));
+            if (!key.empty() || !value.empty() || !spkm || !spkm->LoadKeyExpressionLabel(expr_index, std::move(label))) {
+                err = "Error reading wallet database: invalid descriptor key expression label";
+                return DBErrors::NONCRITICAL_ERROR;
+            }
+            return DBErrors::LOAD_OK;
+        });
+    return std::max(desc_res.m_result, labels.m_result);
 }
 
 static DBErrors LoadAddressBookRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet)
