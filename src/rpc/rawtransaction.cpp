@@ -817,7 +817,7 @@ static RPCMethod signrawtransactionwithkey()
     };
 }
 
-const RPCResult& DecodePSBTInputs()
+static const RPCResult& DecodePSBTInputs()
 {
     static const RPCResult decodepsbt_inputs{
         RPCResult::Type::ARR, "inputs", "",
@@ -983,7 +983,7 @@ const RPCResult& DecodePSBTInputs()
     return decodepsbt_inputs;
 }
 
-const RPCResult& DecodePSBTOutputs()
+static const RPCResult& DecodePSBTOutputs()
 {
     static const RPCResult decodepsbt_outputs{
         RPCResult::Type::ARR, "outputs", "",
@@ -1069,68 +1069,63 @@ const RPCResult& DecodePSBTOutputs()
     return decodepsbt_outputs;
 }
 
-static RPCMethod decodepsbt()
+static RPCResult DecodePSBTDoc()
 {
-    return RPCMethod{
-        "decodepsbt",
-        "Return a JSON object representing the serialized, base64-encoded partially signed Bitcoin transaction.",
+    return RPCResult{
+        RPCResult::Type::OBJ, "", "",
+        {
+            {RPCResult::Type::OBJ, "tx", /*optional=*/true, "The decoded network-serialized unsigned transaction.",
+                TxDoc({.elision_mode = ElisionMode::WithSummary, .elision_summary = "The layout is the same as the output of decoderawtransaction."})
+            },
+            {RPCResult::Type::ARR, "global_xpubs", "",
+            {
+                {RPCResult::Type::OBJ, "", "",
                 {
-                    {"psbt", RPCArg::Type::STR, RPCArg::Optional::NO, "The PSBT base64 string"},
-                },
-                RPCResult{
-                    RPCResult::Type::OBJ, "", "",
-                    {
-                        {RPCResult::Type::OBJ, "tx", /*optional=*/true, "The decoded network-serialized unsigned transaction.",
-                            TxDoc({.elision_mode = ElisionMode::WithSummary, .elision_summary = "The layout is the same as the output of decoderawtransaction."})
-                        },
-                        {RPCResult::Type::ARR, "global_xpubs", "",
-                        {
-                            {RPCResult::Type::OBJ, "", "",
-                            {
-                                {RPCResult::Type::STR, "xpub", "The extended public key this path corresponds to"},
-                                {RPCResult::Type::STR_HEX, "master_fingerprint", "The fingerprint of the master key"},
-                                {RPCResult::Type::STR, "path", "The path"},
-                            }},
-                        }},
-                        {RPCResult::Type::NUM, "tx_version", /* optional */ true, "The version number of the unsigned transaction. Not to be confused with PSBT version"},
-                        {RPCResult::Type::NUM, "fallback_locktime", /* optional */ true, "The locktime to fallback to if no inputs specify a required locktime."},
-                        {RPCResult::Type::NUM, "input_count", /* optional */ true, "The number of inputs in this psbt"},
-                        {RPCResult::Type::NUM, "output_count", /* optional */ true, "The number of outputs in this psbt."},
-                        {RPCResult::Type::BOOL, "inputs_modifiable", /* optional */ true, "Whether inputs can be modified"},
-                        {RPCResult::Type::BOOL, "outputs_modifiable", /* optional */ true, "Whether outputs can be modified"},
-                        {RPCResult::Type::BOOL, "has_sighash_single", /* optional */ true, "Whether this PSBT has SIGHASH_SINGLE inputs"},
-                        {RPCResult::Type::NUM, "psbt_version", /* optional */ true, "The PSBT version number. Not to be confused with the unsigned transaction version"},
-                        {RPCResult::Type::ARR, "proprietary", "The global proprietary map",
-                        {
-                            {RPCResult::Type::OBJ, "", "",
-                            {
-                                {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
-                                {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
-                                {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
-                                {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
-                            }},
-                        }},
-                        {RPCResult::Type::OBJ_DYN, "unknown", "The unknown global fields",
-                        {
-                             {RPCResult::Type::STR_HEX, "key", "(key-value pair) An unknown key-value pair"},
-                        }},
-                        DecodePSBTInputs(),
-                        DecodePSBTOutputs(),
-                        {RPCResult::Type::STR_AMOUNT, "fee", /*optional=*/true, "The transaction fee paid if all UTXOs slots in the PSBT have been filled."},
-                    }
-                },
-                RPCExamples{
-                    HelpExampleCli("decodepsbt", "\"psbt\"")
-                },
-        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
-{
-    // Unserialize the transactions
-    util::Result<PartiallySignedTransaction> psbt_res = DecodeBase64PSBT(request.params[0].get_str());
-    if (!psbt_res) {
-        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", util::ErrorString(psbt_res).original));
-    }
-    PartiallySignedTransaction psbtx = *psbt_res;
+                    {RPCResult::Type::STR, "xpub", "The extended public key this path corresponds to"},
+                    {RPCResult::Type::STR_HEX, "master_fingerprint", "The fingerprint of the master key"},
+                    {RPCResult::Type::STR, "path", "The path"},
+                }},
+            }},
+            {RPCResult::Type::NUM, "tx_version", /* optional */ true, "The version number of the unsigned transaction. Not to be confused with PSBT version"},
+            {RPCResult::Type::NUM, "fallback_locktime", /* optional */ true, "The locktime to fallback to if no inputs specify a required locktime."},
+            {RPCResult::Type::NUM, "input_count", /* optional */ true, "The number of inputs in this psbt"},
+            {RPCResult::Type::NUM, "output_count", /* optional */ true, "The number of outputs in this psbt."},
+            {RPCResult::Type::BOOL, "inputs_modifiable", /* optional */ true, "Whether inputs can be modified"},
+            {RPCResult::Type::BOOL, "outputs_modifiable", /* optional */ true, "Whether outputs can be modified"},
+            {RPCResult::Type::BOOL, "has_sighash_single", /* optional */ true, "Whether this PSBT has SIGHASH_SINGLE inputs"},
+            {RPCResult::Type::NUM, "psbt_version", /* optional */ true, "The PSBT version number. Not to be confused with the unsigned transaction version"},
+            {RPCResult::Type::ARR, "proprietary", "The global proprietary map",
+            {
+                {RPCResult::Type::OBJ, "", "",
+                {
+                    {RPCResult::Type::STR_HEX, "identifier", "The hex string for the proprietary identifier"},
+                    {RPCResult::Type::NUM, "subtype", "The number for the subtype"},
+                    {RPCResult::Type::STR_HEX, "key", "The hex for the key"},
+                    {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
+                }},
+            }},
+            {RPCResult::Type::OBJ_DYN, "unknown", "The unknown global fields",
+            {
+                 {RPCResult::Type::STR_HEX, "key", "(key-value pair) An unknown key-value pair"},
+            }},
+            DecodePSBTInputs(),
+            DecodePSBTOutputs(),
+            {RPCResult::Type::STR_AMOUNT, "fee", /*optional=*/true, "The transaction fee paid if all UTXOs slots in the PSBT have been filled."},
+        }
+    };
+}
 
+static PartiallySignedTransaction ParsePSBT(const UniValue& value)
+{
+    auto psbt = DecodeBase64PSBT(value.get_str());
+    if (!psbt) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, strprintf("TX decode failed %s", util::ErrorString(psbt).original));
+    }
+    return std::move(*psbt);
+}
+
+static UniValue PSBTToUniv(const PartiallySignedTransaction& psbtx)
+{
     UniValue result(UniValue::VOBJ);
 
     if (psbtx.GetVersion() < 2) {
@@ -1613,7 +1608,22 @@ static RPCMethod decodepsbt()
     }
 
     return result;
-},
+}
+
+static RPCMethod decodepsbt()
+{
+    static const RPCResult result{DecodePSBTDoc()};
+    return RPCMethod{
+        "decodepsbt",
+        "Return a JSON object representing the serialized, base64-encoded partially signed Bitcoin transaction.",
+        {
+            {"psbt", RPCArg::Type::STR, RPCArg::Optional::NO, "The PSBT base64 string"},
+        },
+        result,
+        RPCExamples{HelpExampleCli("decodepsbt", "\"psbt\"")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue {
+            return PSBTToUniv(ParsePSBT(request.params[0]));
+        },
     };
 }
 
