@@ -16,6 +16,7 @@
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <util/btcsignals.h>
+#include <util/expected.h>
 #include <util/hasher.h>
 #include <util/log.h>
 #include <util/result.h>
@@ -270,6 +271,14 @@ public:
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override { return m_spk_man.GetKeyOrigin(keyid, info); }
 };
 
+struct KeyExpressionLabel
+{
+    std::string descriptor;
+    std::string key_expression;
+    CPubKey pubkey;
+    std::string label;
+};
+
 class DescriptorScriptPubKeyMan : public ScriptPubKeyMan
 {
 private:
@@ -278,6 +287,8 @@ private:
 
     ScriptPubKeyMap m_map_script_pub_keys GUARDED_BY(cs_desc_man);
     PubKeyMap m_map_pubkeys GUARDED_BY(cs_desc_man);
+    //! Labels keyed by the parser's expression index, shared by all child derivations.
+    std::map<uint32_t, std::string> m_key_expression_labels GUARDED_BY(cs_desc_man);
     int32_t m_max_cached_index = -1;
 
     KeyMap m_map_keys GUARDED_BY(cs_desc_man);
@@ -307,6 +318,7 @@ private:
     bool AddDescriptorKeyWithDB(WalletBatch& batch, const CKey& key, const CPubKey &pubkey) EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
 
     KeyMap GetKeys() const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
+    std::optional<std::map<uint32_t, std::string>> GetKeyExpressions() const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
 
     // Cached FlatSigningProviders to avoid regenerating them each time they are needed.
     mutable std::map<int32_t, FlatSigningProvider> m_map_signing_providers;
@@ -404,6 +416,9 @@ public:
     int32_t GetEndRange() const;
 
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
+    util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& expression, const std::string& label);
+    bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
+    void AppendKeyExpressionLabels(const CScript& script, std::vector<KeyExpressionLabel>& out) const;
 
     void UpgradeDescriptorCache();
 };

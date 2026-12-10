@@ -3284,6 +3284,41 @@ std::vector<WalletDescriptor> CWallet::GetWalletDescriptors(const CScript& scrip
     return descs;
 }
 
+util::Expected<void, WalletError> CWallet::SetKeyExpressionLabel(const std::string& descriptor, const std::string& expression, const std::string& label)
+{
+    LOCK(cs_wallet);
+    DescriptorScriptPubKeyMan* match{nullptr};
+    for (const auto& [id, spkm] : m_spk_managers) {
+        auto* desc_spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spkm.get());
+        std::string normalized;
+        if (!desc_spkm || !desc_spkm->GetDescriptorString(normalized, /*priv=*/false) || normalized != descriptor) continue;
+        if (match) {
+            return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Ambiguous descriptor: multiple wallet descriptors have this public representation")}};
+        }
+        match = desc_spkm;
+    }
+    if (!match) {
+        return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Descriptor not found in wallet")}};
+    }
+    return match->SetKeyExpressionLabel(expression, label);
+}
+
+std::vector<KeyExpressionLabel> CWallet::GetKeyExpressionLabels(const CScript& script) const
+{
+    LOCK(cs_wallet);
+    std::vector<KeyExpressionLabel> labels;
+    for (const auto* spkm : GetScriptPubKeyMans(script)) {
+        if (const auto* desc_spkm = dynamic_cast<const DescriptorScriptPubKeyMan*>(spkm)) {
+            desc_spkm->AppendKeyExpressionLabels(script, labels);
+        }
+    }
+    // The script cache returns managers in pointer order, which may change on reload.
+    std::ranges::sort(labels, {}, [](const KeyExpressionLabel& entry) {
+        return std::tie(entry.descriptor, entry.key_expression, entry.label);
+    });
+    return labels;
+}
+
 void CWallet::AddScriptPubKeyMan(const uint256& id, std::unique_ptr<ScriptPubKeyMan> spkm_man)
 {
     // Add spkm_man to m_spk_managers before calling any method

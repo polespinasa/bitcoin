@@ -5,10 +5,12 @@
 #include <common/messages.h>
 #include <consensus/validation.h>
 #include <core_io.h>
+#include <crypto/hex_base.h>
 #include <key_io.h>
 #include <node/types.h>
 #include <policy/policy.h>
 #include <policy/truc_policy.h>
+#include <psbt.h>
 #include <rpc/rawtransaction_util.h>
 #include <rpc/util.h>
 #include <script/script.h>
@@ -1647,6 +1649,79 @@ RPCMethod sendall()
 
             return FinishTransaction(pwallet, options, rawTx);
         }
+    };
+}
+
+static PSBTKeyLabels GetPSBTKeyLabels(const CWallet& wallet, const PartiallySignedTransaction& psbt)
+{
+    LOCK(wallet.cs_wallet);
+    PSBTKeyLabels labels;
+    const auto add_labels = [&](const CScript& script, std::map<size_t, UniValue>& entries, size_t index) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet) {
+        UniValue key_labels{UniValue::VARR};
+        for (const auto& item : wallet.GetKeyExpressionLabels(script)) {
+            UniValue entry{UniValue::VOBJ};
+            entry.pushKV("descriptor", item.descriptor);
+            entry.pushKV("key_expression", item.key_expression);
+            entry.pushKV("pubkey", HexStr(item.pubkey));
+            entry.pushKV("label", item.label);
+            key_labels.push_back(std::move(entry));
+        }
+        if (!key_labels.empty()) entries.emplace(index, std::move(key_labels));
+    };
+
+    for (size_t i = 0; i < psbt.inputs.size(); ++i) {
+        const PSBTInput& input = psbt.inputs[i];
+        // The PSBT decoder checked the non-witness UTXO's txid and output index.
+        CTransactionRef prev_tx = input.non_witness_utxo;
+        if (!prev_tx) {
+            if (const auto* wtx = wallet.GetWalletTx(input.prev_txid)) prev_tx = wtx->GetTx();
+        }
+        if (prev_tx) {
+            if (input.prev_out >= prev_tx->vout.size()) continue;
+            const auto& prev_script = prev_tx->vout[input.prev_out].scriptPubKey;
+            if (!input.witness_utxo.IsNull() && input.witness_utxo.scriptPubKey != prev_script) continue;
+            add_labels(prev_script, labels.inputs, i);
+        } else if (!input.witness_utxo.IsNull()) {
+            add_labels(input.witness_utxo.scriptPubKey, labels.inputs, i);
+        }
+    }
+    for (size_t i = 0; i < psbt.outputs.size(); ++i) {
+        add_labels(psbt.outputs[i].script, labels.outputs, i);
+    }
+    return labels;
+}
+
+static RPCResult KeyExpressionLabelsDoc()
+{
+    return {RPCResult::Type::ARR, "key_labels", /*optional=*/true, "Wallet labels for key expressions in descriptors matching this script.",
+            {{RPCResult::Type::OBJ, "", "", {
+                 {RPCResult::Type::STR, "descriptor", "The public wallet descriptor containing this expression."},
+                 {RPCResult::Type::STR, "key_expression", "The public key expression in the descriptor."},
+                 {RPCResult::Type::STR_HEX, "pubkey", "The derived public key, serialized with its prefix byte even for Taproot."},
+                 {RPCResult::Type::STR, "label", "The wallet's label for the key expression."},
+             }}}};
+}
+
+RPCMethod walletdecodepsbt()
+{
+    static const RPCResult result{DecodePSBTDoc({KeyExpressionLabelsDoc()})};
+    return RPCMethod{
+        "walletdecodepsbt",
+        "Decode a PSBT and show the wallet's key expression labels for matching inputs and outputs.\n"
+        "Input labels require the previous output to be supplied in the PSBT or known to the wallet.\n"
+        "Conflicting previous output scripts cause the input labels to be omitted.",
+        {
+            {"psbt", RPCArg::Type::STR, RPCArg::Optional::NO, "The PSBT base64 string"},
+        },
+        result,
+        RPCExamples{HelpExampleCli("walletdecodepsbt", "\"psbt\"")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue {
+            const std::shared_ptr<const CWallet> wallet = GetWalletForJSONRPCRequest(request);
+            if (!wallet) return UniValue::VNULL;
+            const auto psbt = ParsePSBT(request.params[0]);
+            wallet->BlockUntilSyncedToCurrentChain();
+            return PSBTToUniv(psbt, GetPSBTKeyLabels(*wallet, psbt));
+        },
     };
 }
 

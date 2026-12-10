@@ -1057,6 +1057,28 @@ RPCMethod derivehdkey()
     };
 }
 
+static RPCMethod setkeylabel()
+{
+    return RPCMethod{
+        "setkeylabel",
+        "Set or replace the wallet label for one key expression in a descriptor.",
+        {
+            {"descriptor", RPCArg::Type::STR, RPCArg::Optional::NO, "The exact public descriptor returned by listdescriptors, including its checksum."},
+            {"key_expression", RPCArg::Type::STR, RPCArg::Optional::NO, "The complete key expression as it appears in that descriptor. It must occur exactly once."},
+            {"label", RPCArg::Type::STR, RPCArg::Optional::NO, "The label, or an empty string to remove it."},
+        },
+        RPCResult{RPCResult::Type::NONE, "", ""},
+        RPCExamples{HelpExampleCli("setkeylabel", "\"descriptor\" \"key_expression\" \"Recovery device\"")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue {
+            const auto wallet = GetWalletForJSONRPCRequest(request);
+            if (!wallet) return UniValue::VNULL;
+            const auto result = wallet->SetKeyExpressionLabel(request.params[0].get_str(), request.params[1].get_str(), request.params[2].get_str());
+            if (!result) throw JSONRPCError(HandleWalletErrorCode(result.error().code), result.error().message.original);
+            return UniValue::VNULL;
+        },
+    };
+}
+
 // addresses
 RPCMethod getaddressinfo();
 RPCMethod getnewaddress();
@@ -1101,6 +1123,7 @@ RPCMethod psbtbumpfee();
 RPCMethod send();
 RPCMethod sendall();
 RPCMethod walletprocesspsbt();
+RPCMethod walletdecodepsbt();
 RPCMethod walletcreatefundedpsbt();
 RPCMethod signrawtransactionwithwallet();
 
@@ -1167,6 +1190,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &send},
         {"wallet", &sendmany},
         {"wallet", &sendtoaddress},
+        {"wallet", &setkeylabel},
         {"wallet", &setlabel},
         {"wallet", &setwalletflag},
         {"wallet", &signmessage},
@@ -1175,6 +1199,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &sendall},
         {"wallet", &unloadwallet},
         {"wallet", &walletcreatefundedpsbt},
+        {"wallet", &walletdecodepsbt},
 #ifdef ENABLE_EXTERNAL_SIGNER
         {"wallet", &walletdisplayaddress},
 #endif // ENABLE_EXTERNAL_SIGNER

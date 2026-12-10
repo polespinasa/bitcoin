@@ -1586,6 +1586,8 @@ bool DescriptorScriptPubKeyMan::GetDescriptorString(std::string& out, const bool
 {
     LOCK(cs_desc_man);
 
+    if (!priv && m_wallet_descriptor.descriptor->ToNormalizedString(DUMMY_SIGNING_PROVIDER, out, &m_wallet_descriptor.cache)) return true;
+
     FlatSigningProvider provider;
     provider.keys = GetKeys();
 
@@ -1597,6 +1599,68 @@ bool DescriptorScriptPubKeyMan::GetDescriptorString(std::string& out, const bool
     }
 
     return m_wallet_descriptor.descriptor->ToNormalizedString(provider, out, &m_wallet_descriptor.cache);
+}
+
+std::optional<std::map<uint32_t, std::string>> DescriptorScriptPubKeyMan::GetKeyExpressions() const
+{
+    const auto& desc = m_wallet_descriptor;
+    if (auto expressions = desc.descriptor->GetKeyExpressions(DUMMY_SIGNING_PROVIDER, desc.cache)) return expressions;
+    FlatSigningProvider provider;
+    provider.keys = GetKeys();
+    return desc.descriptor->GetKeyExpressions(provider, desc.cache);
+}
+
+util::Expected<void, WalletError> DescriptorScriptPubKeyMan::SetKeyExpressionLabel(const std::string& expression, const std::string& label)
+{
+    LOCK(cs_desc_man);
+    const auto expressions = GetKeyExpressions();
+    if (!expressions) {
+        return util::Unexpected{WalletError{WalletErrorCode::GenericError, Untranslated("Unable to read descriptor key expressions")}};
+    }
+    std::optional<uint32_t> index;
+    for (const auto& [expr_index, text] : *expressions) {
+        if (text != expression) continue;
+        if (index) {
+            return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Ambiguous key expression: it occurs more than once in this descriptor")}};
+        }
+        index = expr_index;
+    }
+    if (!index) {
+        return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Key expression not found in descriptor")}};
+    }
+    if (!WalletBatch(m_storage.GetDatabase()).WriteDescriptorKeyLabel(GetID(), *index, label)) {
+        return util::Unexpected{WalletError{WalletErrorCode::GenericError, Untranslated("Failed to write key expression label to wallet database")}};
+    }
+    if (label.empty()) {
+        m_key_expression_labels.erase(*index);
+    } else {
+        m_key_expression_labels[*index] = label;
+    }
+    return {};
+}
+
+bool DescriptorScriptPubKeyMan::LoadKeyExpressionLabel(uint32_t expr_index, std::string label)
+{
+    LOCK(cs_desc_man);
+    if (label.empty() || expr_index >= m_wallet_descriptor.descriptor->GetKeyCount()) return false;
+    return m_key_expression_labels.emplace(expr_index, std::move(label)).second;
+}
+
+void DescriptorScriptPubKeyMan::AppendKeyExpressionLabels(const CScript& script, std::vector<KeyExpressionLabel>& out) const
+{
+    LOCK(cs_desc_man);
+    if (m_key_expression_labels.empty()) return;
+    const auto it = m_map_script_pub_keys.find(script);
+    if (it == m_map_script_pub_keys.end()) return;
+
+    std::string descriptor;
+    if (!GetDescriptorString(descriptor, /*priv=*/false)) return;
+    const auto expressions = GetKeyExpressions();
+    const auto pubkeys = m_wallet_descriptor.descriptor->GetKeyExpressionPubKeys(it->second, m_wallet_descriptor.cache);
+    if (!expressions || !pubkeys) return;
+    for (const auto& [index, label] : m_key_expression_labels) {
+        out.push_back({descriptor, expressions->at(index), pubkeys->at(index), label});
+    }
 }
 
 void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()

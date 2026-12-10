@@ -237,6 +237,10 @@ public:
         out.origins.insert_or_assign(keyid, std::move(origin.mapped()));
         return pub;
     }
+    std::optional<CPubKey> GetKeyExpressionPubKey(int pos, const DescriptorCache& cache) const override
+    {
+        return m_provider->GetKeyExpressionPubKey(pos, cache);
+    }
     bool IsRange() const override { return m_provider->IsRange(); }
     size_t GetSize() const override { return m_provider->GetSize(); }
     bool IsBIP32() const override { return m_provider->IsBIP32(); }
@@ -310,6 +314,11 @@ public:
         out.origins.emplace(keyid, std::make_pair(m_pubkey, info));
         out.pubkeys.emplace(keyid, m_pubkey);
         return m_pubkey;
+    }
+    std::optional<CPubKey> GetKeyExpressionPubKey(int, const DescriptorCache&) const override
+    {
+        // An x-only expression imported as a WIF loses its key's parity when serialized.
+        return m_xonly ? XOnlyPubKey{m_pubkey}.GetEvenCorrespondingCPubKey() : m_pubkey;
     }
     bool IsRange() const override { return false; }
     size_t GetSize() const override { return m_pubkey.size(); }
@@ -777,6 +786,11 @@ public:
     {
         return 1 + m_participants.size();
     }
+    void GetKeyExpressionProviders(std::vector<const PubkeyProvider*>& out) const override
+    {
+        out.push_back(this);
+        for (const auto& participant : m_participants) out.push_back(participant.get());
+    }
     bool CanSelfExpand() const override
     {
         // Participants must be self expandable for all MuSig expressions to be self expandable; the aggregate pubkey cannot be stored
@@ -791,6 +805,13 @@ public:
 /** Base class for all Descriptor implementations. */
 class DescriptorImpl : public Descriptor
 {
+    // NOLINTNEXTLINE(misc-no-recursion)
+    void GetKeyExpressionProviders(std::vector<const PubkeyProvider*>& out) const
+    {
+        for (const auto& key : m_pubkey_args) key->GetKeyExpressionProviders(out);
+        for (const auto& sub : m_subdescriptor_args) sub->GetKeyExpressionProviders(out);
+    }
+
 protected:
     //! Public key arguments for this descriptor (size 1 for PK, PKH, WPKH; any size for WSH and Multisig).
     const std::vector<std::unique_ptr<PubkeyProvider>> m_pubkey_args;
@@ -1037,6 +1058,30 @@ public:
     }
 
     virtual std::unique_ptr<DescriptorImpl> Clone() const = 0;
+
+    std::optional<std::map<uint32_t, std::string>> GetKeyExpressions(const SigningProvider& provider, const DescriptorCache& cache) const final
+    {
+        std::vector<const PubkeyProvider*> providers;
+        GetKeyExpressionProviders(providers);
+        std::map<uint32_t, std::string> expressions;
+        for (const PubkeyProvider* key : providers) {
+            auto [it, inserted] = expressions.try_emplace(key->m_expr_index);
+            if (!inserted || !key->ToNormalizedString(provider, it->second, &cache)) return std::nullopt;
+        }
+        return expressions;
+    }
+
+    std::optional<std::map<uint32_t, CPubKey>> GetKeyExpressionPubKeys(int pos, const DescriptorCache& cache) const final
+    {
+        std::vector<const PubkeyProvider*> providers;
+        GetKeyExpressionProviders(providers);
+        std::map<uint32_t, CPubKey> pubkeys;
+        for (const PubkeyProvider* key : providers) {
+            const auto pubkey = key->GetKeyExpressionPubKey(pos, cache);
+            if (!pubkey || !pubkeys.emplace(key->m_expr_index, *pubkey).second) return std::nullopt;
+        }
+        return pubkeys;
+    }
 
     bool HasScripts() const override { return true; }
 
@@ -2896,6 +2941,12 @@ std::unique_ptr<DescriptorImpl> InferScript(const CScript& script, ParseScriptCo
 
 
 } // namespace
+
+std::optional<CPubKey> PubkeyProvider::GetKeyExpressionPubKey(int pos, const DescriptorCache& cache) const
+{
+    FlatSigningProvider out;
+    return GetPubKey(pos, DUMMY_SIGNING_PROVIDER, out, &cache);
+}
 
 bool PubkeyProvider::HavePrivateKeys(const SigningProvider& arg) const
 {
