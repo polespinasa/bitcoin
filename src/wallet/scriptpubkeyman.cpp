@@ -1646,6 +1646,23 @@ bool DescriptorScriptPubKeyMan::LoadKeyExpressionLabel(uint32_t expr_index, std:
     return m_key_expression_labels.emplace(expr_index, std::move(label)).second;
 }
 
+void DescriptorScriptPubKeyMan::AppendKeyExpressionLabels(const CScript& script, std::vector<KeyExpressionLabel>& out) const
+{
+    LOCK(cs_desc_man);
+    if (m_key_expression_labels.empty()) return;
+    const auto it = m_map_script_pub_keys.find(script);
+    if (it == m_map_script_pub_keys.end()) return;
+
+    std::string descriptor;
+    if (!GetDescriptorString(descriptor, /*priv=*/false)) return;
+    const auto expressions = GetKeyExpressions();
+    const auto pubkeys = m_wallet_descriptor.descriptor->GetKeyExpressionPubKeys(it->second, m_wallet_descriptor.cache);
+    if (!expressions || !pubkeys) return;
+    for (const auto& [index, label] : m_key_expression_labels) {
+        out.push_back({descriptor, expressions->at(index), pubkeys->at(index), label});
+    }
+}
+
 void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()
 {
     LOCK(cs_desc_man);

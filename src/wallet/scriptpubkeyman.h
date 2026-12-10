@@ -271,6 +271,14 @@ public:
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override { return m_spk_man.GetKeyOrigin(keyid, info); }
 };
 
+struct KeyExpressionLabel
+{
+    std::string descriptor;
+    std::string key_expression;
+    CPubKey pubkey;
+    std::string label;
+};
+
 class DescriptorScriptPubKeyMan : public ScriptPubKeyMan
 {
 private:
@@ -410,6 +418,7 @@ public:
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
     util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& expression, const std::string& label);
     bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
+    void AppendKeyExpressionLabels(const CScript& script, std::vector<KeyExpressionLabel>& out) const;
 
     void UpgradeDescriptorCache();
 };

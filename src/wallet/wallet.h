@@ -964,6 +964,7 @@ public:
     //! Get the wallet descriptors for a script.
     std::vector<WalletDescriptor> GetWalletDescriptors(const CScript& script) const;
     util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& descriptor, const std::string& expression, const std::string& label);
+    std::vector<KeyExpressionLabel> GetKeyExpressionLabels(const CScript& script) const;
 
     //! Get the LegacyDataSPKM used for all legacy output types and both internal and external chains.
     LegacyDataSPKM* GetLegacyDataSPKM() const;
