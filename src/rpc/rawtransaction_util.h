@@ -18,6 +18,7 @@
 
 struct bilingual_str;
 struct FlatSigningProvider;
+class PartiallySignedTransaction;
 class UniValue;
 struct CMutableTransaction;
 class Coin;
@@ -93,5 +94,8 @@ struct TxDocOptions {
 std::vector<RPCResult> TxDoc(const TxDocOptions& opts = {});
 
 RPCResult DecodePSBTDoc();
+/** Decode a base64-encoded PSBT, throwing an RPC deserialization error on failure. */
+PartiallySignedTransaction ParsePSBT(const UniValue& value);
+UniValue PSBTToUniv(const PartiallySignedTransaction& psbt);
 
 #endif // BITCOIN_RPC_RAWTRANSACTION_UTIL_H
