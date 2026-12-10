@@ -396,6 +396,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "addnode", 2, "v2transport" },
     { "addconnection", 2, "v2transport" },
     { "decodepsbt", 0, "psbt", ParamFormat::STRING },
+    { "walletdecodepsbt", 0, "psbt", ParamFormat::STRING },
     { "analyzepsbt", 0, "psbt", ParamFormat::STRING},
     { "verifymessage", 1, "signature", ParamFormat::STRING },
     { "verifymessage", 2, "message", ParamFormat::STRING },

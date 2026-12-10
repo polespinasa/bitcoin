@@ -485,12 +485,12 @@ std::vector<RPCResult> TxDoc(const TxDocOptions& opts)
     return fields;
 }
 
-static const RPCResult& DecodePSBTInputs()
+static RPCResult DecodePSBTInputs(const std::vector<RPCResult>& extra_fields)
 {
-    static const RPCResult decodepsbt_inputs{
+    return {
         RPCResult::Type::ARR, "inputs", "",
         {
-            {RPCResult::Type::OBJ, "", "",
+            {RPCResult::Type::OBJ, "", "", Cat(
             {
                 {RPCResult::Type::OBJ, "non_witness_utxo", /*optional=*/true, "Decoded network transaction for non-witness UTXOs",
                     TxDoc({.elision_mode = ElisionMode::WithSummary, .elision_summary = "The layout is the same as the output of decoderawtransaction."})
@@ -645,18 +645,17 @@ static const RPCResult& DecodePSBTInputs()
                         {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
                     }},
                 }},
-            }},
+            }, extra_fields)},
         }
     };
-    return decodepsbt_inputs;
 }
 
-static const RPCResult& DecodePSBTOutputs()
+static RPCResult DecodePSBTOutputs(const std::vector<RPCResult>& extra_fields)
 {
-    static const RPCResult decodepsbt_outputs{
+    return {
         RPCResult::Type::ARR, "outputs", "",
         {
-            {RPCResult::Type::OBJ, "", "",
+            {RPCResult::Type::OBJ, "", "", Cat(
             {
                 {RPCResult::Type::OBJ, "redeem_script", /*optional=*/true, "",
                 {
@@ -731,13 +730,12 @@ static const RPCResult& DecodePSBTOutputs()
                         {RPCResult::Type::STR_HEX, "value", "The hex for the value"},
                     }},
                 }},
-            }},
+            }, extra_fields)},
         }
     };
-    return decodepsbt_outputs;
 }
 
-RPCResult DecodePSBTDoc()
+RPCResult DecodePSBTDoc(const std::vector<RPCResult>& extra_fields)
 {
     return RPCResult{
         RPCResult::Type::OBJ, "", "",
@@ -776,8 +774,8 @@ RPCResult DecodePSBTDoc()
             {
                  {RPCResult::Type::STR_HEX, "key", "(key-value pair) An unknown key-value pair"},
             }},
-            DecodePSBTInputs(),
-            DecodePSBTOutputs(),
+            DecodePSBTInputs(extra_fields),
+            DecodePSBTOutputs(extra_fields),
             {RPCResult::Type::STR_AMOUNT, "fee", /*optional=*/true, "The transaction fee paid if all UTXOs slots in the PSBT have been filled."},
         }
     };
@@ -792,7 +790,7 @@ PartiallySignedTransaction ParsePSBT(const UniValue& value)
     return std::move(*psbt);
 }
 
-UniValue PSBTToUniv(const PartiallySignedTransaction& psbtx)
+UniValue PSBTToUniv(const PartiallySignedTransaction& psbtx, PSBTKeyLabels labels)
 {
     UniValue result(UniValue::VOBJ);
 
@@ -1141,6 +1139,9 @@ UniValue PSBTToUniv(const PartiallySignedTransaction& psbtx)
             in.pushKV("unknown", std::move(unknowns));
         }
 
+        if (auto it = labels.inputs.find(i); it != labels.inputs.end()) {
+            in.pushKV("key_labels", std::move(it->second));
+        }
         inputs.push_back(std::move(in));
     }
     result.pushKV("inputs", std::move(inputs));
@@ -1260,6 +1261,9 @@ UniValue PSBTToUniv(const PartiallySignedTransaction& psbtx)
             out.pushKV("unknown", std::move(unknowns));
         }
 
+        if (auto it = labels.outputs.find(i); it != labels.outputs.end()) {
+            out.pushKV("key_labels", std::move(it->second));
+        }
         outputs.push_back(std::move(out));
 
         // Fee calculation

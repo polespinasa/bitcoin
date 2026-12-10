@@ -8,7 +8,9 @@
 #include <addresstype.h>
 #include <consensus/amount.h>
 #include <rpc/util.h>
+#include <univalue.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -19,7 +21,6 @@
 struct bilingual_str;
 struct FlatSigningProvider;
 class PartiallySignedTransaction;
-class UniValue;
 struct CMutableTransaction;
 class Coin;
 class COutPoint;
@@ -93,9 +94,15 @@ struct TxDocOptions {
 /** Explain the UniValue "decoded" transaction object, may include extra fields if processed by wallet **/
 std::vector<RPCResult> TxDoc(const TxDocOptions& opts = {});
 
-RPCResult DecodePSBTDoc();
+/** Wallet labels to display on individual PSBT inputs and outputs. */
+struct PSBTKeyLabels {
+    std::map<size_t, UniValue> inputs;
+    std::map<size_t, UniValue> outputs;
+};
+
+RPCResult DecodePSBTDoc(const std::vector<RPCResult>& extra_fields = {});
 /** Decode a base64-encoded PSBT, throwing an RPC deserialization error on failure. */
 PartiallySignedTransaction ParsePSBT(const UniValue& value);
-UniValue PSBTToUniv(const PartiallySignedTransaction& psbt);
+UniValue PSBTToUniv(const PartiallySignedTransaction& psbt, PSBTKeyLabels labels = {});
 
 #endif // BITCOIN_RPC_RAWTRANSACTION_UTIL_H
