@@ -108,6 +108,64 @@ class WalletKeyLabelsTest(BitcoinTestFramework):
         import_descriptors(self.wallet, [repeated])
         assert_raises_rpc_error(-8, "Ambiguous key expression", self.wallet.setkeylabel, repeated, expr_a, "a")
 
+        self.test_taproot_multipath(a, b)
+        self.test_locked_wallet()
+
+    def test_taproot_multipath(self, a, b):
+        self.log.info("Label a MuSig participant and a tapscript key on the receiving branch only")
+        node = self.nodes[0]
+        leaf = ExtendedPrivateKey.generate().pubkey()
+
+        def descriptor(branch):
+            return descsum_create(f"tr(musig({a.to_string()}/{branch}/*,{b.to_string()}/{branch}/*),pk({leaf.to_string()}/{branch}/*))")
+
+        import_descriptors(self.wallet, [descriptor("<0;1>")])
+        receiving, change = descriptor(0), descriptor(1)
+        expr_a, expr_leaf = f"{a.to_string()}/0/*", f"{leaf.to_string()}/0/*"
+        self.wallet.setkeylabel(receiving, expr_a, "participant")
+        self.wallet.setkeylabel(receiving, expr_leaf, "recovery")
+        receive_address, = node.deriveaddresses(receiving, [1, 1])
+        change_address, = node.deriveaddresses(change, [1, 1])
+        psbt = node.createpsbt([{"txid": "01" * 32, "vout": 0}], [{receive_address: 1}, {change_address: 1}])
+        decoded = self.wallet.walletdecodepsbt(psbt)
+        actual = decoded["outputs"][0].pop("key_labels")
+        assert_equal(sorted(actual, key=lambda e: e["label"]), [
+            label_entry(receiving, expr_a, a.derive_path("0/1").pubkey.get_bytes().hex(), "participant"),
+            label_entry(receiving, expr_leaf, leaf.derive_path("0/1").pubkey.get_bytes().hex(), "recovery"),
+        ])
+        assert_equal(decoded, node.decodepsbt(psbt))
+
+    def test_locked_wallet(self):
+        self.log.info("Use the normalized public key expression from a locked wallet")
+        node = self.nodes[0]
+        node.createwallet(wallet_name="encrypted", passphrase="secret")
+        wallet = node.get_wallet_rpc("encrypted")
+        addr = wallet.getnewaddress(address_type="bech32")
+        desc, = [entry["desc"] for entry in wallet.listdescriptors()["descriptors"]
+                 if not entry["internal"] and entry["desc"].startswith("wpkh(")]
+        expr = desc.removeprefix("wpkh(").split(")")[0]
+        wallet.setkeylabel(desc, expr, "receiving")
+        # The wallet can identify the prevout even when the PSBT omits it.
+        block_hash, = self.generatetoaddress(node, 1, addr)
+        coinbase = node.getblock(block_hash)["tx"][0]
+        psbt = node.createpsbt([{"txid": coinbase, "vout": 0}], [{addr: 1}])
+        expected = [label_entry(desc, expr, wallet.getaddressinfo(addr)["pubkey"], "receiving")]
+        decoded = wallet.walletdecodepsbt(psbt)
+        assert_equal(decoded["inputs"][0].pop("key_labels"), decoded["outputs"][0].pop("key_labels"), expected)
+        assert_equal(decoded, node.decodepsbt(psbt))
+
+        # Conflicting prevout information cannot identify a single input script.
+        other_script = address_to_scriptpubkey(wallet.getnewaddress(address_type="bech32"))
+        conflicting = PSBT.from_base64(psbt)
+        conflicting.i[0].map[PSBT_IN_WITNESS_UTXO] = CTxOut(50 * COIN, other_script).serialize()
+        for include_funding_transaction in [False, True]:
+            if include_funding_transaction:
+                conflicting.i[0].map[PSBT_IN_NON_WITNESS_UTXO] = bytes.fromhex(node.getrawtransaction(coinbase, False, block_hash))
+            encoded = conflicting.to_base64()
+            decoded = wallet.walletdecodepsbt(encoded)
+            assert_equal(decoded["outputs"][0].pop("key_labels"), expected)
+            assert_equal(decoded, node.decodepsbt(encoded))
+
 
 if __name__ == "__main__":
     WalletKeyLabelsTest(__file__).main()
