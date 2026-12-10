@@ -92,4 +92,6 @@ struct TxDocOptions {
 /** Explain the UniValue "decoded" transaction object, may include extra fields if processed by wallet **/
 std::vector<RPCResult> TxDoc(const TxDocOptions& opts = {});
 
+RPCResult DecodePSBTDoc();
+
 #endif // BITCOIN_RPC_RAWTRANSACTION_UTIL_H
