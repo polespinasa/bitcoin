@@ -5,6 +5,7 @@
 #ifndef BITCOIN_SCRIPT_DESCRIPTOR_H
 #define BITCOIN_SCRIPT_DESCRIPTOR_H
 
+#include <attributes.h>
 #include <outputtype.h>
 #include <pubkey.h>
 #include <script/keyorigin.h>
@@ -109,6 +110,10 @@ public:
      */
     virtual std::optional<CPubKey> GetPubKey(int pos, const SigningProvider& arg, FlatSigningProvider& out, const DescriptorCache* read_cache = nullptr, DescriptorCache* write_cache = nullptr) const = 0;
 
+    /** Evaluate the public expression at pos using the descriptor cache.
+     * X-only constants return the even representative used in their public encoding. */
+    virtual std::optional<CPubKey> GetKeyExpressionPubKey(int pos, const DescriptorCache& cache) const;
+
     /** Whether this represent multiple public keys at different positions. */
     virtual bool IsRange() const = 0;
 
@@ -160,6 +165,9 @@ public:
 
     /** Get the count of keys known by this PubkeyProvider. Usually one, but may be more for key aggregation schemes */
     virtual size_t GetKeyCount() const { return 1; }
+
+    /** Collect the providers for all key expressions represented by this provider. */
+    virtual void GetKeyExpressionProviders(std::vector<const PubkeyProvider*>& out) const { out.push_back(this); }
 
     /** Whether this PubkeyProvider can always provide a public key without cache or private key arguments */
     virtual bool CanSelfExpand() const = 0;
@@ -287,6 +295,11 @@ struct Descriptor {
      */
     virtual void GetPubKeys(std::set<CPubKey>& pubkeys, std::set<CExtPubKey>& ext_pubs) const = 0;
 
+    /** Borrow the key expression providers, including musig() participants, indexed by
+     * their descriptor cache positions. Returns nullopt if the positions do not form
+     * a unique, contiguous sequence from zero, as can happen for inferred descriptors. */
+    virtual std::optional<std::vector<const PubkeyProvider*>> GetKeyExpressionProviders() const LIFETIMEBOUND = 0;
+
     /** Whether this descriptor produces any scripts with the Expand functions */
     virtual bool HasScripts() const = 0;
 
@@ -296,7 +309,7 @@ struct Descriptor {
     /** Get the maximum key expression index. Used only for tests */
     virtual uint32_t GetMaxKeyExpr() const = 0;
 
-    /** Get the number of key expressions in this descriptor. Used only for tests */
+    /** Get the number of key expressions in this descriptor. */
     virtual size_t GetKeyCount() const = 0;
 };
 

@@ -95,6 +95,9 @@ public:
 
     void Close() override {}
 
+    bool WriteDescriptorKeyLabel(const uint256&, uint32_t, const std::string&) override { return false; }
+    bool ReadDescriptorKeyLabels(const std::function<void(const uint256&, uint32_t, std::string)>&) override { return true; }
+
     std::unique_ptr<DatabaseCursor> GetNewCursor() override { return std::make_unique<BerkeleyROCursor>(m_database); }
     std::unique_ptr<DatabaseCursor> GetNewPrefixCursor(std::span<const std::byte> prefix) override;
     bool TxnBegin() override { return false; }

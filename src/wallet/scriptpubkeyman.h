@@ -12,10 +12,12 @@
 #include <musig.h>
 #include <node/types.h>
 #include <psbt.h>
+#include <pubkey.h>
 #include <script/descriptor.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <util/btcsignals.h>
+#include <util/expected.h>
 #include <util/hasher.h>
 #include <util/log.h>
 #include <util/result.h>
@@ -26,9 +28,12 @@
 #include <wallet/walletutil.h>
 
 #include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 enum class OutputType;
 
@@ -270,6 +275,13 @@ public:
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override { return m_spk_man.GetKeyOrigin(keyid, info); }
 };
 
+struct KeyExpressionLabel {
+    std::string descriptor;
+    std::string key_expression;
+    CPubKey pubkey;
+    std::string label;
+};
+
 class DescriptorScriptPubKeyMan : public ScriptPubKeyMan
 {
 private:
@@ -278,6 +290,8 @@ private:
 
     ScriptPubKeyMap m_map_script_pub_keys GUARDED_BY(cs_desc_man);
     PubKeyMap m_map_pubkeys GUARDED_BY(cs_desc_man);
+    //! Labels keyed by the parser's expression index, shared by all child derivations.
+    std::map<uint32_t, std::string> m_key_expression_labels GUARDED_BY(cs_desc_man);
     int32_t m_max_cached_index = -1;
 
     KeyMap m_map_keys GUARDED_BY(cs_desc_man);
@@ -404,6 +418,9 @@ public:
     int32_t GetEndRange() const;
 
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
+    util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& expression, const std::string& label);
+    bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
+    std::vector<KeyExpressionLabel> GetKeyExpressionLabels(const CScript& script) const;
 
     void UpgradeDescriptorCache();
 };

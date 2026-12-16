@@ -12,11 +12,14 @@
 #include <util/fs.h>
 #include <util/result.h>
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 class ArgsManager;
+class uint256;
 struct bilingual_str;
 
 namespace wallet {
@@ -115,6 +118,10 @@ public:
         return HasKey(std::move(ssKey));
     }
     virtual bool ErasePrefix(std::span<const std::byte> prefix) = 0;
+
+    //! Set a key expression label in an active transaction. An empty label erases it.
+    virtual bool WriteDescriptorKeyLabel(const uint256& descriptor_id, uint32_t expression_index, const std::string& label) = 0;
+    virtual bool ReadDescriptorKeyLabels(const std::function<void(const uint256&, uint32_t, std::string)>& callback) = 0;
 
     virtual std::unique_ptr<DatabaseCursor> GetNewCursor() = 0;
     virtual std::unique_ptr<DatabaseCursor> GetNewPrefixCursor(std::span<const std::byte> prefix) = 0;
