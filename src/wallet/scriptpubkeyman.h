@@ -278,6 +278,8 @@ private:
 
     ScriptPubKeyMap m_map_script_pub_keys GUARDED_BY(cs_desc_man);
     PubKeyMap m_map_pubkeys GUARDED_BY(cs_desc_man);
+    //! Labels keyed by the parser's expression index, shared by all child derivations.
+    std::map<uint32_t, std::string> m_key_expression_labels GUARDED_BY(cs_desc_man);
     int32_t m_max_cached_index = -1;
 
     KeyMap m_map_keys GUARDED_BY(cs_desc_man);
@@ -404,6 +406,7 @@ public:
     int32_t GetEndRange() const;
 
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
+    bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
 
     void UpgradeDescriptorCache();
 };

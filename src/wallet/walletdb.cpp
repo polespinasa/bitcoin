@@ -937,7 +937,19 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
                desc_res.m_records, num_keys, num_ckeys, num_keys + num_ckeys);
     }
 
-    return desc_res.m_result;
+    DBErrors result{desc_res.m_result};
+    const bool read = batch.ReadDescriptorKeyLabels([&](const uint256& desc_id, uint32_t expr_index, std::string label) {
+        auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(pwallet->GetScriptPubKeyMan(desc_id));
+        if (!spkm || !spkm->LoadKeyExpressionLabel(expr_index, std::move(label))) {
+            pwallet->WalletLogPrintf("Invalid descriptor key expression label for %s at index %u", desc_id.GetHex(), expr_index);
+            result = std::max(result, DBErrors::NONCRITICAL_ERROR);
+        }
+    });
+    if (!read) {
+        pwallet->WalletLogPrintf("Error reading descriptor key expression labels");
+        result = std::max(result, DBErrors::NONCRITICAL_ERROR);
+    }
+    return result;
 }
 
 static DBErrors LoadAddressBookRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet)
