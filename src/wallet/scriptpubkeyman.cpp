@@ -1643,6 +1643,33 @@ bool DescriptorScriptPubKeyMan::LoadKeyExpressionLabel(uint32_t expr_index, std:
     return m_key_expression_labels.emplace(expr_index, std::move(label)).second;
 }
 
+std::vector<KeyExpressionLabel> DescriptorScriptPubKeyMan::GetKeyExpressionLabels(const CScript& script) const
+{
+    LOCK(cs_desc_man);
+    if (m_key_expression_labels.empty()) return {};
+    const auto it = m_map_script_pub_keys.find(script);
+    if (it == m_map_script_pub_keys.end()) return {};
+
+    const auto& desc = m_wallet_descriptor;
+    const auto keys = desc.descriptor->GetKeyExpressionProviders();
+    if (!keys) return {};
+    FlatSigningProvider provider;
+    provider.keys = GetKeys();
+    std::string descriptor;
+    if (!desc.descriptor->ToNormalizedString(provider, descriptor, &desc.cache)) return {};
+
+    std::vector<KeyExpressionLabel> labels;
+    for (const auto& [index, label] : m_key_expression_labels) {
+        const auto* key = keys->at(index);
+        std::string expression;
+        if (!key->ToNormalizedString(provider, expression, &desc.cache)) return {};
+        const auto pubkey = key->GetKeyExpressionPubKey(it->second, desc.cache);
+        if (!pubkey) return {};
+        labels.push_back({descriptor, std::move(expression), *pubkey, label});
+    }
+    return labels;
+}
+
 void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()
 {
     LOCK(cs_desc_man);

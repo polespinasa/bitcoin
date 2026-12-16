@@ -12,6 +12,7 @@
 #include <musig.h>
 #include <node/types.h>
 #include <psbt.h>
+#include <pubkey.h>
 #include <script/descriptor.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
@@ -32,6 +33,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 enum class OutputType;
 
@@ -273,6 +275,13 @@ public:
     bool GetKeyOrigin(const CKeyID& keyid, KeyOriginInfo& info) const override { return m_spk_man.GetKeyOrigin(keyid, info); }
 };
 
+struct KeyExpressionLabel {
+    std::string descriptor;
+    std::string key_expression;
+    CPubKey pubkey;
+    std::string label;
+};
+
 class DescriptorScriptPubKeyMan : public ScriptPubKeyMan
 {
 private:
@@ -411,6 +420,7 @@ public:
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
     util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& expression, const std::string& label);
     bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
+    std::vector<KeyExpressionLabel> GetKeyExpressionLabels(const CScript& script) const;
 
     void UpgradeDescriptorCache();
 };

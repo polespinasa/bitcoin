@@ -77,6 +77,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -3338,6 +3339,21 @@ util::Expected<void, WalletError> CWallet::SetKeyExpressionLabel(const std::stri
         return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Descriptor not found in wallet")}};
     }
     return match->SetKeyExpressionLabel(expression, label);
+}
+
+std::vector<KeyExpressionLabel> CWallet::GetKeyExpressionLabels(const CScript& script) const
+{
+    std::vector<KeyExpressionLabel> labels;
+    for (const auto* spkm : GetScriptPubKeyMans(script)) {
+        if (const auto* desc_spkm = dynamic_cast<const DescriptorScriptPubKeyMan*>(spkm)) {
+            std::ranges::move(desc_spkm->GetKeyExpressionLabels(script), std::back_inserter(labels));
+        }
+    }
+    // The script cache returns managers in pointer order, which may change on reload.
+    std::ranges::sort(labels, {}, [](const KeyExpressionLabel& entry) {
+        return std::tie(entry.descriptor, entry.key_expression, entry.label);
+    });
+    return labels;
 }
 
 void CWallet::AddScriptPubKeyMan(const uint256& id, std::unique_ptr<ScriptPubKeyMan> spkm_man)
