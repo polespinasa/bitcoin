@@ -166,6 +166,7 @@ BASE_SCRIPTS = [
     'feature_reindex.py',
     'feature_reindex_readonly.py',
     'wallet_labels.py',
+    'wallet_keylabels.py',
     'p2p_compactblocks.py',
     'p2p_compactblocks_blocksonly.py',
     'p2p_node_network_limited.py --v1transport',

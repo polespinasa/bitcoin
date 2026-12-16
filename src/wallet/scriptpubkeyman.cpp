@@ -1599,6 +1599,43 @@ bool DescriptorScriptPubKeyMan::GetDescriptorString(std::string& out, const bool
     return m_wallet_descriptor.descriptor->ToNormalizedString(provider, out, &m_wallet_descriptor.cache);
 }
 
+util::Expected<void, WalletError> DescriptorScriptPubKeyMan::SetKeyExpressionLabel(const std::string& expression, const std::string& label)
+{
+    LOCK(cs_desc_man);
+    const auto keys = m_wallet_descriptor.descriptor->GetKeyExpressionProviders();
+    if (!keys) {
+        return util::Unexpected{WalletError{WalletErrorCode::GenericError, Untranslated("Unable to read descriptor key expressions")}};
+    }
+    FlatSigningProvider provider;
+    provider.keys = GetKeys();
+    std::optional<uint32_t> index;
+    for (const auto* key : *keys) {
+        std::string text;
+        if (!key->ToNormalizedString(provider, text, &m_wallet_descriptor.cache)) {
+            return util::Unexpected{WalletError{WalletErrorCode::GenericError, Untranslated("Unable to read descriptor key expressions")}};
+        }
+        if (text != expression) continue;
+        if (index) {
+            return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Ambiguous key expression: it occurs more than once in this descriptor")}};
+        }
+        index = key->m_expr_index;
+    }
+    if (!index) {
+        return util::Unexpected{WalletError{WalletErrorCode::InvalidParameter, Untranslated("Key expression not found in descriptor")}};
+    }
+    if (!RunWithinTxn(m_storage.GetDatabase(), /*process_desc=*/"set key expression label", [&](DatabaseBatch& batch) {
+            return batch.WriteDescriptorKeyLabel(GetID(), *index, label);
+        })) {
+        return util::Unexpected{WalletError{WalletErrorCode::GenericError, Untranslated("Failed to write key expression label to wallet database")}};
+    }
+    if (label.empty()) {
+        m_key_expression_labels.erase(*index);
+    } else {
+        m_key_expression_labels[*index] = label;
+    }
+    return {};
+}
+
 bool DescriptorScriptPubKeyMan::LoadKeyExpressionLabel(uint32_t expr_index, std::string label)
 {
     LOCK(cs_desc_man);

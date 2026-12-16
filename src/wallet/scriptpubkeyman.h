@@ -16,6 +16,7 @@
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <util/btcsignals.h>
+#include <util/expected.h>
 #include <util/hasher.h>
 #include <util/log.h>
 #include <util/result.h>
@@ -26,7 +27,9 @@
 #include <wallet/walletutil.h>
 
 #include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -406,6 +409,7 @@ public:
     int32_t GetEndRange() const;
 
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
+    util::Expected<void, WalletError> SetKeyExpressionLabel(const std::string& expression, const std::string& label);
     bool LoadKeyExpressionLabel(uint32_t expr_index, std::string label);
 
     void UpgradeDescriptorCache();
