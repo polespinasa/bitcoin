@@ -98,6 +98,9 @@ public:
 
     void Close() override;
 
+    bool WriteDescriptorKeyLabel(const uint256& descriptor_id, uint32_t expression_index, const std::string& label) override;
+    bool ReadDescriptorKeyLabels(const std::function<void(const uint256&, uint32_t, std::string)>& callback) override;
+
     std::unique_ptr<DatabaseCursor> GetNewCursor() override;
     std::unique_ptr<DatabaseCursor> GetNewPrefixCursor(std::span<const std::byte> prefix) override;
     bool TxnBegin() override;

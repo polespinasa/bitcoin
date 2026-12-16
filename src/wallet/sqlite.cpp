@@ -9,6 +9,7 @@
 #include <chainparams.h>
 #include <crypto/common.h>
 #include <sync.h>
+#include <uint256.h>
 #include <util/check.h>
 #include <util/fs_helpers.h>
 #include <util/log.h>
@@ -114,6 +115,22 @@ public:
         }
 
         return true;
+    }
+
+    [[nodiscard]] bool Bind(int index, int64_t value)
+    {
+        return sqlite3_bind_int64(m_stmt, index, value) == SQLITE_OK;
+    }
+
+    [[nodiscard]] bool Bind(int index, const std::string& text)
+    {
+        if (!std::in_range<int>(text.size())) return false;
+        return sqlite3_bind_text(m_stmt, index, text.data(), static_cast<int>(text.size()), SQLITE_TRANSIENT) == SQLITE_OK;
+    }
+
+    int ColumnType(int col) const
+    {
+        return sqlite3_column_type(m_stmt, col);
     }
 
     template<typename T>
@@ -576,6 +593,65 @@ bool SQLiteBatch::EraseKey(DataStream&& key)
     // Bind: leftmost parameter in statement is index 1
     if (!m_delete_stmt->Bind(1, key, "key")) return false;
     return ExecStatement(m_delete_stmt.get());
+}
+
+static bool HasKeyLabelsTable(sqlite3& db)
+{
+    SQLiteStatement stmt(db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='key_labels'");
+    const int ret = stmt.Step();
+    if (ret == SQLITE_DONE) return false;
+    if (ret == SQLITE_ROW) return true;
+    throw std::runtime_error(strprintf("Failed to check for key_labels table: %s", sqlite3_errstr(ret)));
+}
+
+bool SQLiteBatch::WriteDescriptorKeyLabel(const uint256& descriptor_id, uint32_t expression_index, const std::string& label)
+{
+    if (!m_txn || !m_database.HasActiveTxn()) return false;
+    sqlite3& db{*m_database.m_db};
+    try {
+        if (!HasKeyLabelsTable(db)) {
+            if (label.empty()) return true;
+            SQLiteStatement create_table(db,
+                "CREATE TABLE key_labels("
+                "descriptor_id BLOB NOT NULL CHECK(typeof(descriptor_id)='blob' AND length(descriptor_id)=32),"
+                "expression_index INTEGER NOT NULL CHECK(typeof(expression_index)='integer' AND expression_index BETWEEN 0 AND 4294967295),"
+                "label TEXT NOT NULL CHECK(typeof(label)='text' AND length(CAST(label AS BLOB))>0),"
+                "PRIMARY KEY(descriptor_id, expression_index))");
+            if (!ExecStatement(&create_table)) return false;
+        }
+
+        SQLiteStatement stmt(db, label.empty()
+            ? "DELETE FROM key_labels WHERE descriptor_id=? AND expression_index=?"
+            : "INSERT OR REPLACE INTO key_labels(descriptor_id, expression_index, label) VALUES(?, ?, ?)");
+        if (!stmt.Bind(1, MakeByteSpan(descriptor_id), "descriptor ID") || !stmt.Bind(2, expression_index)) return false;
+        if (!label.empty() && !stmt.Bind(3, label)) return false;
+        return ExecStatement(&stmt);
+    } catch (const std::runtime_error& e) {
+        LogWarning("%s", e.what());
+        return false;
+    }
+}
+
+bool SQLiteBatch::ReadDescriptorKeyLabels(const std::function<void(const uint256&, uint32_t, std::string)>& callback)
+{
+    if (!m_database.m_db) return false;
+    std::optional<SQLiteStatement> stmt;
+    try {
+        if (!HasKeyLabelsTable(*m_database.m_db)) return true;
+        stmt.emplace(*m_database.m_db, "SELECT descriptor_id, expression_index, label FROM key_labels");
+    } catch (const std::runtime_error& e) {
+        LogWarning("%s", e.what());
+        return false;
+    }
+    int ret;
+    while ((ret = stmt->Step()) == SQLITE_ROW) {
+        if (stmt->ColumnType(0) != SQLITE_BLOB || stmt->ColumnType(1) != SQLITE_INTEGER || stmt->ColumnType(2) != SQLITE_TEXT) return false;
+        const auto id = stmt->Column<std::span<const unsigned char>>(0);
+        const auto index = stmt->Column<int64_t>(1);
+        if (id.size() != uint256::size() || !std::in_range<uint32_t>(index)) return false;
+        callback(uint256{id}, static_cast<uint32_t>(index), stmt->Column<std::string>(2));
+    }
+    return ret == SQLITE_DONE;
 }
 
 bool SQLiteBatch::ErasePrefix(std::span<const std::byte> prefix)
